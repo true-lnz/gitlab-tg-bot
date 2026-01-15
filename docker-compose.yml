@@ -1,14 +1,22 @@
 services:
   gitlab-bot:
-    image: registry.melroy.org/melroy/gitlab-bot/gitlab-bot:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gitlab-bot:local
     container_name: gitlab-bot
     restart: always
     networks:
       - gitlab_bot_external_network
     volumes:
       - /home/username/folder/to/.env:/app/.env:ro
+    environment:
+      URL: https://gitlab.example.com
+      TELEGRAM_TOKEN: 123
+      GITLAB_SECRET_TOKEN: 123
+      GITLAB_TELEGRAM_CHAT_MAPPING: '{"5": "@channel_name", "6": "@channel_name"}'
     ports:
-      - "127.0.0.1:3013:3013"
+      - '127.0.0.1:3013:3013'
 
 networks:
   gitlab_bot_external_network:

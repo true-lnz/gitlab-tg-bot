@@ -79,123 +79,92 @@ router.post('/', (req, res) => {
 
         if (Object.prototype.hasOwnProperty.call(body, 'object_kind')) {
           switch (body.object_kind) {
-            case 'issue':
-              {
-                // Only new open issues will be reported
-                const item = body.object_attributes
-                const user = body.user
-                if (Object.prototype.hasOwnProperty.call(item, 'action')) {
-                  let msg = ''
-                  const name = convertValidMarkdownv2Format(user.name)
-                  const title = convertValidMarkdownv2Format(item.title)
-                  switch (item.action) {
-                    case 'open':
-                      msg += '🐞 New issue created by: ' + name
-                      msg += ' \\- [' + title + '](' + item.url + ')'
-                      sendMessage(bot, chatId, msg)
-                      break
-                    case 'reopen':
-                      msg += '🐞 Issue re-opened by: ' + name
-                      msg += ' \\- [' + title + '](' + item.url + ')'
-                      sendMessage(bot, chatId, msg)
-                      break
-                    case 'close':
-                      msg += '🐞 Issue closed by: ' + name
-                      msg += ' \\- [' + title + '](' + item.url + ')'
-                      sendMessage(bot, chatId, msg)
-                      break
-                  }
-                }
-              }
-              break
             case 'merge_request':
               {
-                // Only new & merged MRs will be reported
                 const item = body.object_attributes
                 const user = body.user
+
+                // Получаем предыдущее состояние из изменений
+                const changes = body.changes || {}
+                const previousDraftStatus = changes.draft ? changes.draft.previous : null
+                const previousWorkInProgressStatus = changes.work_in_progress ? changes.work_in_progress.previous : null
+
+                // Текущий статус draft
+                const isDraft = item.draft || item.work_in_progress
+
+                const n = item.title.match(/\d+/)
+                const title = convertValidMarkdownv2Format(
+                  item.description
+                    ?.match(/<td[^>]*>([^<]+)<\/td>/g)?.[1]
+                    ?.match(/<td[^>]*>([^<]+)<\/td>/)?.[1]
+                    ?.trim() || ''
+                )
+                const us_url = convertValidMarkdownv2Format('https://tree.taiga.io/project/rus28vlogs-vyruchai/us/' + n)
+                const mr_url = convertValidMarkdownv2Format(item.url)
+                const name = convertValidMarkdownv2Format(item.title)
+
+                const inlineKeyboard = {
+                  reply_markup: {
+                    inline_keyboard: [
+                      [
+                        {
+                          text: '🔀 MR',
+                          url: item.url
+                        },
+                        {
+                          text: '🔗 #' + n,
+                          url: 'https://tree.taiga.io/project/rus28vlogs-vyruchai/us/' + n
+                        }
+                      ]
+                    ]
+                  },
+                  parse_mode: 'MarkdownV2'
+                }
+
                 if (Object.prototype.hasOwnProperty.call(item, 'action')) {
-                  // I hope?
-                  const name = convertValidMarkdownv2Format(user.name)
-                  const title = convertValidMarkdownv2Format(item.title)
                   let msg = ''
+
                   switch (item.action) {
                     case 'open':
-                      msg += '🍒 New merge request opened by: ' + name
-                      msg += ' \\- [' + title + '](' + item.url + ')'
-                      sendMessage(bot, chatId, msg)
+                      // Только если не draft
+                      if (!isDraft) {
+                        msg += '🚀 New merge request for Code Review\\!\n'
+                        msg += '[TASK\\-' + n + '](' + us_url + ') ' + title
+                        msg += '\n'
+                        msg += '\n'
+                        msg += '🔀 [MR\\: ' + name + '](' + mr_url + ')'
+                        sendMessage(bot, chatId, msg)
+                      }
                       break
+
+                    case 'update':
+                      // Проверяем, был ли MR ранее draft, а теперь стал ready
+                      const wasDraftBefore = previousDraftStatus === true || previousWorkInProgressStatus === true
+                      const isDraftNow = isDraft
+
+                      if (wasDraftBefore && !isDraftNow) {
+                        // MR перешел из draft в ready
+                        msg += '🚀 New merge request for Code Review\\!\n'
+                        msg += '[TASK\\-' + n + '](' + us_url + ') ' + title
+                        msg += '\n'
+                        msg += '\n'
+                        msg += '🔀 [MR\\: ' + name + '](' + mr_url + ')' //
+                        sendMessage(bot, chatId, msg)
+                      }
+                      break
+
                     case 'reopen':
-                      msg += '🍒 Merge request is re-opened again by: ' + name
-                      msg += ' \\- [' + title + '](' + item.url + ')'
-                      sendMessage(bot, chatId, msg)
-                      break
-                    case 'merge':
-                      msg += '🍒 Merge request is merged successfully'
-                      msg += ' \\- [' + title + '](' + item.url + ')'
-                      sendMessage(bot, chatId, msg)
-                      break
-                    case 'close':
-                      msg += '🍒 Merge request is closed'
-                      msg += ' \\- [' + title + '](' + item.url + ')'
-                      sendMessage(bot, chatId, msg)
+                      // Только если не draft
+                      if (!isDraft) {
+                        msg += '🚀 Merge request is re-opened for Code Review\\!\n'
+                        msg += '[TASK\\-' + n + '](' + us_url + ') ' + title
+                        msg += '\n'
+                        msg += '\n'
+                        msg += '🔀 n[MR\\: ' + name + '](' + mr_url + ')'
+                        sendMessage(bot, chatId, msg)
+                      }
                       break
                   }
-                }
-              }
-              break
-            case 'pipeline':
-              {
-                // Show pipeline status changes (failed/success), by default only sho failed pipelines
-                const item = body.object_attributes
-                const user = body.user
-                const commit = body.commit
-                if (Object.prototype.hasOwnProperty.call(item, 'status')) {
-                  let msg = ''
-                  const ref = convertValidMarkdownv2Format(item.ref)
-                  // If the branch is set and matches continue, otherwise skip
-                  if (gitlabPipelineBranchName && gitlabPipelineBranchName !== ref) {
-                    break
-                  }
-
-                  const name = convertValidMarkdownv2Format(user.name)
-                  const title = convertValidMarkdownv2Format(commit.title)
-                  if (item.status === 'failed') {
-                    msg += '❌ Pipeline [\\#' + item.id + '](' + item.url + ') on ' + ref + ' failed\\! '
-                    msg += 'From user: ' + name
-                    msg += ', with commit: ' + title
-                    if (body.merge_request != null && !isEmptyObject(body.merge_request)) {
-                      msg += '\\. Part of MR [' + body.merge_request.iid + '](' + body.merge_request.url + ')'
-                    }
-                    sendMessage(bot, chatId, msg)
-                  }
-
-                  // Optionally show succeeding pipelines also (if GITLAB_PIPELINE_SHOW_SUCCESS is set to 'true')
-                  if (item.status === 'success' && gitlabPipelineShowSuccess === 'true') {
-                    msg += '✅ Pipeline [\\#' + item.id + '](' + item.url + ') on ' + ref + ' succeeded\\! '
-                    msg += 'From user: ' + name
-                    msg += ', with commit: ' + title
-                    if (body.merge_request != null && !isEmptyObject(body.merge_request)) {
-                      msg += '\\. Part of MR [' + body.merge_request.iid + '](' + body.merge_request.url + ')'
-                    }
-                    sendMessage(bot, chatId, msg)
-                  }
-                }
-              }
-              break
-            case 'deployment':
-              {
-                // Only show when deployed successfully (= 'success' status)!
-                const status = body.status
-                if (status) {
-                  switch (status) {
-                    case 'success': {
-                      const msg = '🚀📦 Deployment job is successful\\! Deployed to ' + body.environment + ' at: [' + body.environment_external_url + '](' + body.environment_external_url + ')'
-                      sendMessage(bot, chatId, msg)
-                      break
-                    }
-                  }
-                } else {
-                  logger.error('Missing deployment status?')
                 }
               }
               break
@@ -208,7 +177,7 @@ router.post('/', (req, res) => {
                 if (action && projectName && tag) {
                   switch (action) {
                     case 'create': {
-                      const msg = '📢🚀🎂 New release is out\\! ' + projectName + ' version ' + tag + ' \\- [Download now](' + body.url + ')'
+                      const msg = '📢 New release is out\\! ' + projectName + ' version ' + tag + ' \\- [Download now](' + body.url + ')'
                       sendMessage(bot, chatId, msg)
                       break
                     }
